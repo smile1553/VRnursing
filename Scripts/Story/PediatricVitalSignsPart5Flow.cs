@@ -1,4 +1,4 @@
-ï»¿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -12,8 +12,6 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
     {
         None,
         StartToyRolePlay,
-        CheckToyFever,
-        LetYayaMeasureToy,
         AskYayaComfortToy,
         EncourageYayaTemperature,
         AskWhichEar
@@ -42,6 +40,7 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
     [Header("Actors")]
     [SerializeField] private MomAnimationPlayer momAnimation;
     [SerializeField] private YayaAnimationPlayer yayaAnimation;
+    [SerializeField] private Part3VisualDemoController part3VisualDemo;
 
     [Header("Prompt Text")]
     [SerializeField] private TMP_Text nursePromptText;
@@ -50,12 +49,10 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
     [SerializeField] private RunAI_Network network;
     [SerializeField] private bool advanceFromBackendJson = true;
     [SerializeField] private bool ignoreFirstBackendJson = true;
-    [SerializeField] private string startToyRolePlayKeywords = "ä½©ä½©è±¬|ç©å¶|é‡é«”æº«";
-    [SerializeField] private string checkToyFeverKeywords = "ç™¼ç‡’|å‡ºé™¢|å›å®¶|é«”æº«å¹¾åº¦|ä½©ä½©è±¬";
-    [SerializeField] private string letYayaMeasureToyKeywords = "èŠ½èŠ½å¹«ä½©ä½©è±¬|å¹«ä½©ä½©è±¬é‡|å¹«å¿™ä½©ä½©è±¬|é‡é«”æº«";
-    [SerializeField] private string askYayaComfortToyKeywords = "å¾ˆæ€•|æ€éº¼è¾¦|æœƒä¸æœƒç—›|å¥½æ€•|ä½©ä½©è±¬";
-    [SerializeField] private string encourageYayaTemperatureKeywords = "å‹‡æ•¢|ä¸€æ¨£å‹‡æ•¢|å—¶|ä¸æœƒç—›|å¹«ä½ é‡";
-    [SerializeField] private string askWhichEarKeywords = "å“ªä¸€éš»è€³æœµ|å“ªéš»è€³æœµ|å³è€³|å·¦è€³|é€™å€‹";
+    [SerializeField] private string startToyRolePlayKeywords = "§Ú­Ì¨ÓÀ°ºµºµ¶qÅé·Å|ºµºµ¶qÅé·Å|À°ºµºµ¶q|ª±°¸|¶qÅé·Å";
+    [SerializeField] private string askYayaComfortToyKeywords = "¤pºµ|«Ü©È|«ç»ò¿ì|·|¤£·|µh|¦n©È|¤£·|µh|¦B¦B";
+    [SerializeField] private string encourageYayaTemperatureKeywords = "«i´±|¤@¼Ë«i´±|¹Í|¤£·|µh|À°§A¶q";
+    [SerializeField] private string askWhichEarKeywords = "­ş¤@°¦¦Õ¦·|­ş°¦¦Õ¦·|¥k¦Õ|¥ª¦Õ|³o­Ó";
 
     [Header("Audio")]
     [SerializeField] private AudioSource dialogueAudioSource;
@@ -94,56 +91,46 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
     private int lastStartFrame = -1;
     private bool quizButtonsBound;
     private bool skipRequested;
+    private Button promptSkipButton;
+    private Coroutine quizCompletionRoutine;
     private const string NurseStartToyRolePlay =
-        "è­·ç”Ÿï¼šèŠ½èŠ½ï¼æˆ‘å€‘ä¾†å¹«ä½©ä½©è±¬é‡é«”æº«ï¼";
+        "½Ğ¥Î¨¤¦â§êºtªº¤è¦¡ÁÜ½ĞªŞªŞ¤@°_À°ºµºµ¶qÅé·Å¡C";
 
     private const string TherapeuticPlaySubtitle =
-        "è®“ç—…ç«¥å’Œå–œæ„›çš„ç©å¶ä»¥è§’è‰²æ‰®æ¼”æ–¹å¼é€²è¡Œæ²»ç™‚æ€§éŠæˆ²ï¼Œè®“ç—…ç«¥é…åˆæ¸¬é‡ã€‚";
-
-    private const string NurseCheckToyFever =
-        "è­·ç”Ÿï¼šæˆ‘å€‘çœ‹çœ‹ä½©ä½©è±¬æœ‰æ²’æœ‰ç™¼ç‡’ï¼Ÿæ²’æœ‰ç™¼ç‡’æ‰å¯ä»¥å‡ºé™¢å›å®¶å–”ï¼ä¾†ï¼æˆ‘å€‘çœ‹çœ‹ä½©ä½©è±¬é«”æº«å¹¾åº¦ï¼Ÿ";
-
-    private const string NurseLetYayaMeasureToy =
-        "è­·ç”Ÿï¼šå¥½ï¼ŒèŠ½èŠ½ä¸è¦é‡ï¼ä¾†ï¼èŠ½èŠ½å¹«ä½©ä½©è±¬é‡é«”æº«ï¼ŒèŠ½èŠ½å¥½æ£’å–”ï¼æœƒå¹«å¿™ä½©ä½©è±¬é‡é«”æº«å–”ï¼";
-
-    private const string YayaMeasureToyAction =
-        "èŠ½èŠ½æ‹¿è‘—è€³æº«æ§ï¼Œå°è‘—ä½©ä½©è±¬åšæ¸¬é‡å‹•ä½œã€‚";
+        "Åı¯fµ£©M³ß·Rªºª±°¸¥H¨¤¦â§êºt¤è¦¡¶i¦æªvÀø©Ê¹CÀ¸¡AÅı¯fµ£°t¦X´ú¶q¡C";
 
     private const string NurseAskYayaComfortToy =
-        "è­·ç”Ÿï¼šèŠ½èŠ½ï¼Œä½©ä½©è±¬å¾ˆæ€•é‡é«”æº«è€¶ï¼Œæ€éº¼è¾¦ï¼Ÿä½ è¦è·Ÿå¥¹èªªç”šéº¼ï¼ŸèŠ½èŠ½æˆ‘å¥½æ€•é‡é«”æº«å–”ï¼é‡é«”æº«æœƒä¸æœƒç—›ï¼Ÿ";
-
-    private const string NurseToyBraveLine =
-        "è­·ç”Ÿï¼šèŠ½èŠ½ï¼æˆ‘å¾ˆå‹‡æ•¢ï¼Œæˆ‘è®“ä½ é‡é«”æº«ï¼Œä½ è¦è¼•è¼•çš„é‡å–”ï¼";
-
-    private const string YayaFinishMeasureAction =
-        "èŠ½èŠ½å®Œæˆå¹«ä½©ä½©è±¬é‡é«”æº«ã€‚";
+        "½Ğ¥Î«Ä¤lÅ¥±oÀ´ªº¤è¦¡¤Ş¾ÉªŞªŞ¦w¼¾¤pºµ¡AÅıªŞªŞ¥Î¦Û¤vªº¸Ü§i¶D¤pºµ¦Õ·Å´ú¶qªº·PÄ±¡C";
 
     private const string NurseEncourageYayaTemperature =
-        "è­·ç”Ÿï¼šèŠ½èŠ½ï¼Œä½ çœ‹ï¼ä½©ä½©è±¬å¾ˆå‹‡æ•¢è€¶ï¼Œæˆ‘è¦ºå¾—ä½ å’Œä½©ä½©è±¬ä¸€æ¨£å‹‡æ•¢è€¶ï¼Œä¾†ï¼Œå§å§å¹«ä½ é‡ä¸€ä¸‹é«”æº«ï¼Œä½©ä½©è±¬æœƒèªªä½ å¾ˆå‹‡æ•¢å–”ï¼å°å•Šï¼èŠ½èŠ½å¾ˆå‹‡æ•¢ï¼Œä½ çœ‹æˆ‘éƒ½ä¸æœƒç—›è€¶ï¼å—¶ä¸€è²å°±å¥½äº†ï¼";
+        "½Ğ¥Î¤pºµ§¹¦¨´ú¶q«áªº«i´±¸gÅç¹ªÀyªŞªŞ¡AÁÜ½ĞªŞªŞ¤]¸ÕµÛ¶q¦Õ·Å¡A¨Ã´£¿ô¦o¹Lµ{«Ü§Ö¡B¹Í¤@Án´N¦n¡C";
 
     private const string NurseAskWhichEar =
-        "è­·ç”Ÿï¼šèŠ½èŠ½è¦é‡å“ªä¸€éš»è€³æœµå‘¢ï¼Ÿ";
+        "½Ğ¸ß°İªŞªŞ·Q¥ı¶q­ş¤@°¦¦Õ¦·¡AÅı¦o¥Î«ü¥X¦Õ¦·ªº¤è¦¡°µ¿ï¾Ü¡C";
 
     private const string QuizQuestion =
-        "è€ƒé¡Œ5ï¼šèŠ½èŠ½å…©æ­²åŠï¼Œè«‹å•é‡è€³æº«æ™‚ï¼Œè©²å¦‚ä½•è®“è€³æº«æ§é€²å…¥è€³é“ï¼Ÿ";
+        "¦ÒÃD5¡GªŞªŞ¨â·³¥b¡A½Ğ°İ¶q¦Õ·Å®É¡A¸Ó¦p¦óÅı¦Õ·Åºj¶i¤J¦Õ¹D¡H";
 
     private static readonly string[] QuizOptions =
     {
-        "A. è€³æœµè¦å‘ä¸‹å‘å¾Œæ‹‰",
-        "B. è€³æœµè¦å‘ä¸Šå‘å¾Œæ‹‰",
-        "C. è€³æœµè¦å‘ä¸‹å‘å‰æ‹‰",
-        "D. è€³æœµè¦å‘ä¸Šå‘å‰æ‹‰"
+        "A. ¦Õ¦·­n¦V¤U¦V«á©Ô",
+        "B. ¦Õ¦·­n¦V¤W¦V«á©Ô",
+        "C. ¦Õ¦·­n¦V¤U¦V«e©Ô",
+        "D. ¦Õ¦·­n¦V¤W¦V«e©Ô"
     };
 
-    private const string CorrectFeedback = "ç­”å°äº†ï¼";
-    private const string WrongFeedback = "å†æƒ³ä¸€ä¸‹ï¼Œå…©æ­²åŠå¹¼å…’é‡è€³æº«æ™‚è€³æœµæ–¹å‘è¦æ€éº¼æ‹‰ï¼Ÿ";
+    private const string CorrectFeedback = "µª¹ï¤F¡I";
+    private const string WrongFeedback = "¦A·Q¤@¤U¡A¨â·³¥b¥®¨à¶q¦Õ·Å®É¦Õ¦·¤è¦V­n«ç»ò©Ô¡H";
     private void Awake()
     {
         if (network == null)
             network = FindObjectOfType<RunAI_Network>();
+        if (part3VisualDemo == null)
+            part3VisualDemo = FindObjectOfType<Part3VisualDemoController>(true);
 
         ResolveReferences();
         SetPanelVisible(nursePromptPanel, false, "TopHint_Panel");
+        SetPromptSkipButtonsVisible(false);
         SetPanelVisible(dialoguePanel, false, dialoguePanelChildName);
         SetPanelVisible(quizPanel, false, quizPanelChildName);
     }
@@ -160,6 +147,8 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
 
         if (network == null)
             network = FindObjectOfType<RunAI_Network>();
+        if (part3VisualDemo == null)
+            part3VisualDemo = FindObjectOfType<Part3VisualDemoController>(true);
 
         if (network == null || string.IsNullOrWhiteSpace(network.LastJson))
             return;
@@ -182,7 +171,8 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         ResetBackendGate();
         waitingForNurseAction = WaitingForNurseAction.None;
         skipRequested = false;
-        NurseryRhymeMusicController.Play();
+        part3VisualDemo?.RestoreStickerAfterQuiz();
+        NurseryRhymeMusicController.Stop();
         Debug.Log("[Part5] StartPart5: starting ear temperature role-play flow.", this);
         routine = StartCoroutine(Part5Routine());
     }
@@ -224,70 +214,54 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         yayaAnimation?.PlaySittingIdle();
         momAnimation?.PlayStandingIdle();
 
-        ShowNursePrompt(NurseStartToyRolePlay, WaitingForNurseAction.StartToyRolePlay);
+        ShowNursePrompt(TherapeuticPlaySubtitle, WaitingForNurseAction.StartToyRolePlay);
         yield return WaitForNurseActionOrSkip();
 
-        ShowNursePrompt(TherapeuticPlaySubtitle, WaitingForNurseAction.None);
-        yield return WaitForSecondsOrSkip(subtitleDelay);
-
-        ShowDialogueLine(yayaRefuseToyLineIndex, yayaRefuseToyClip);
+        ShowDialogueText("ªŞªŞ", "©êµÛ¤pºµ¡I§Ú¤£­n¶q¡I¤pºµ¤£­n¶q¡I", yayaRefuseToyClip);
         yayaAnimation?.PlaySittingDisbelief();
         momAnimation?.PlayStandingIdle();
         yield return WaitForDialogue(yayaRefuseToyClip);
 
-        ShowNursePrompt(NurseCheckToyFever, WaitingForNurseAction.CheckToyFever);
-        yield return WaitForNurseActionOrSkip();
-
-        ShowDialogueLine(yayaRefuseAgainLineIndex, yayaRefuseAgainClip);
-        yayaAnimation?.PlaySittingDisbelief();
-        yield return WaitForDialogue(yayaRefuseAgainClip);
-
-        ShowNursePrompt(NurseLetYayaMeasureToy, WaitingForNurseAction.LetYayaMeasureToy);
-        yield return WaitForNurseActionOrSkip();
-
-        ShowNursePrompt(YayaMeasureToyAction, WaitingForNurseAction.None);
-        yayaAnimation?.PlaySittingRubbingArm();
-        onToyTemperatureMeasure?.Invoke();
-        yield return WaitForSecondsOrSkip(actionDelay);
-
         ShowNursePrompt(NurseAskYayaComfortToy, WaitingForNurseAction.AskYayaComfortToy);
+        yayaAnimation?.PlaySittingIdle();
+        momAnimation?.PlayStandingIdle();
         yield return WaitForNurseActionOrSkip();
 
-        ShowDialogueLine(yayaComfortToyLineIndex, yayaComfortToyClip);
+        ShowDialogueText("ªŞªŞ", "¤£·|µh°Õ¡I¦B¦Bªº·PÄ±¡A§A¤£­n©È¡I¤@¤U´N¦n¤F¡I", yayaComfortToyClip);
         yayaAnimation?.PlaySittingIdle();
+        momAnimation?.PlayStandingIdle();
         yield return WaitForDialogue(yayaComfortToyClip);
 
-        ShowNursePrompt(NurseToyBraveLine, WaitingForNurseAction.None);
-        yield return WaitForSecondsOrSkip(dialogueAdvanceDelay);
-
-        ShowNursePrompt(YayaFinishMeasureAction, WaitingForNurseAction.None);
+        yayaAnimation?.PlayKidCombine();
         onToyTemperatureMeasure?.Invoke();
-        yield return WaitForSecondsOrSkip(actionDelay);
 
         ShowNursePrompt(NurseEncourageYayaTemperature, WaitingForNurseAction.EncourageYayaTemperature);
+        momAnimation?.PlayStandingIdle();
         yield return WaitForNurseActionOrSkip();
 
-        ShowDialogueLine(yayaMomHugLineIndex, yayaMomHugClip);
+        ShowDialogueText("ªŞªŞ", "¶ı¶ı©ê©ê¡I", yayaMomHugClip);
         yayaAnimation?.PlaySittingDisbelief();
+        momAnimation?.PlayStandingIdle();
         yield return WaitForDialogue(yayaMomHugClip);
 
-        ShowDialogueLine(momEncourageEarLineIndex, momEncourageEarClip);
+        ShowDialogueText("¶ı¶ı", "ªŞªŞ«Ü«i´±³á¡I¸ò¤pºµ¤@¼Ë¡A¨Ó¡I©n©n¶q¬İ¬İ´X«×³á¡I©j©j­n¶q­ş¤@°¦¦Õ¦·¡H", momEncourageEarClip);
         momAnimation?.PlayClapping();
         yayaAnimation?.PlaySittingIdle();
         yield return WaitForDialogue(momEncourageEarClip);
+        momAnimation?.PlayStandingIdle();
 
         ShowNursePrompt(NurseAskWhichEar, WaitingForNurseAction.AskWhichEar);
+        yayaAnimation?.PlaySittingIdle();
         yield return WaitForNurseActionOrSkip();
 
-        ShowDialogueLine(yayaChooseEarLineIndex, yayaChooseEarClip);
-        yayaAnimation?.PlaySittingIdle();
+        ShowDialogueText("ªŞªŞ", "³o­Ó¡C", yayaChooseEarClip);
+        yayaAnimation?.PlayKidPointEar();
         onYayaTemperatureMeasure?.Invoke();
         yield return WaitForDialogue(yayaChooseEarClip);
 
         ShowQuiz();
         routine = null;
     }
-
     private void HandleBackendJson(string json)
     {
         if (string.Equals(json, lastProcessedBackendJson, StringComparison.Ordinal))
@@ -315,10 +289,6 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         {
             case WaitingForNurseAction.StartToyRolePlay:
                 return startToyRolePlayKeywords;
-            case WaitingForNurseAction.CheckToyFever:
-                return checkToyFeverKeywords;
-            case WaitingForNurseAction.LetYayaMeasureToy:
-                return letYayaMeasureToyKeywords;
             case WaitingForNurseAction.AskYayaComfortToy:
                 return askYayaComfortToyKeywords;
             case WaitingForNurseAction.EncourageYayaTemperature:
@@ -358,6 +328,7 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         SetPanelVisible(dialoguePanel, false, dialoguePanelChildName);
         SetPanelVisible(quizPanel, false, quizPanelChildName);
         SetPanelVisible(nursePromptPanel, true, "TopHint_Panel");
+        SetPromptSkipButtonsVisible(waitingAction != WaitingForNurseAction.None);
 
         if (nursePromptText != null)
             nursePromptText.text = prompt;
@@ -374,6 +345,7 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
     {
         ResolveReferences();
         SetPanelVisible(nursePromptPanel, false, "TopHint_Panel");
+        SetPromptSkipButtonsVisible(false);
         SetPanelVisible(dialoguePanel, true, dialoguePanelChildName);
         SetPanelVisible(quizPanel, false, quizPanelChildName);
 
@@ -382,7 +354,8 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
             dialogueManager.gameObject.SetActive(true);
             dialogueManager.StopPlayback();
             dialogueManager.ShowLine(lineIndex);
-        }        else
+        }
+        else
         {
             Debug.LogWarning("[Part5] Dialogue manager is missing.", this);
         }
@@ -390,18 +363,87 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         PlayAudio(clip);
     }
 
+
+    private void ShowDialogueText(string speaker, string content, AudioClip clip)
+    {
+        ResolveReferences();
+        SetPanelVisible(nursePromptPanel, false, "TopHint_Panel");
+        SetPromptSkipButtonsVisible(false);
+        SetPanelVisible(dialoguePanel, true, dialoguePanelChildName);
+        SetPanelVisible(quizPanel, false, quizPanelChildName);
+
+        if (dialogueManager != null)
+        {
+            dialogueManager.gameObject.SetActive(true);
+            dialogueManager.StopPlayback();
+            dialogueManager.ShowText(speaker, content);
+        }
+        else
+        {
+            if (speakerText != null)
+                speakerText.text = speaker;
+            if (dialogueText != null)
+                dialogueText.text = content;
+        }
+
+        PlayAudio(clip);
+    }
     private void ShowQuiz()
     {
         ResolveReferences();
         SetPanelVisible(nursePromptPanel, false, "TopHint_Panel");
+        SetPromptSkipButtonsVisible(false);
         SetPanelVisible(dialoguePanel, false, dialoguePanelChildName);
-        WorldSpaceUiPlacer.PlaceCanvasInFrontOfCamera(quizPanel);
-        WorldSpaceUiPlacer.MatchQuizPanelToQuizOne(quizPanel, quizPanelChildName);
+        part3VisualDemo?.TemporarilyHideStickerForQuiz();
         SetPanelVisible(quizPanel, true, quizPanelChildName);
-        ApplyQuizText();
-        BindQuizButtonsIfNeeded();
+        PrepareDesignedQuizPanel(quizPanel, quizPanelChildName);
+        RestoreDesignedQuizText(quizPanel, quizPanelChildName, "¦ÒÃD 5¡G", "ªŞªŞ¨â·³¥b¡A½Ğ°İ¶q¦Õ·Å®É¡A¸Ó¦p¦óÅı¦Õ·Åºj¶i¤J¦Õ¹D¡H");
+        EnsureQuizHeaderOverlay(GetQuizContentRoot(), "¦ÒÃD 5¡G", "ªŞªŞ¨â·³¥b¡A½Ğ°İ¶q¦Õ·Å®É¡A¸Ó¦p¦óÅı¦Õ·Åºj¶i¤J¦Õ¹D¡H");
+        StopQuizCompletionRoutine();
+        quizCompletionRoutine = StartCoroutine(WaitForQuizPanelClosedThenRestoreSticker());
     }
 
+
+    private IEnumerator WaitForQuizPanelClosedThenRestoreSticker()
+    {
+        GameObject watchedPanel = GetQuizContentObject();
+        if (watchedPanel == null)
+            watchedPanel = quizPanel;
+
+        yield return null;
+
+        while (watchedPanel != null && watchedPanel.activeInHierarchy)
+            yield return null;
+
+        quizCompletionRoutine = null;
+        part3VisualDemo?.RestoreStickerAfterQuiz();
+    }
+
+    private void StopQuizCompletionRoutine()
+    {
+        if (quizCompletionRoutine == null)
+            return;
+
+        StopCoroutine(quizCompletionRoutine);
+        quizCompletionRoutine = null;
+    }
+
+
+    private Transform GetQuizContentRoot()
+    {
+        if (quizPanel == null)
+            return null;
+
+        return FindDeepChild(quizPanel.transform, quizPanelChildName) ?? quizPanel.transform;
+    }
+    private GameObject GetQuizContentObject()
+    {
+        if (quizPanel == null)
+            return null;
+
+        Transform child = FindDeepChild(quizPanel.transform, quizPanelChildName);
+        return child != null ? child.gameObject : quizPanel;
+    }
     private void ApplyQuizText()
     {
         if (quizQuestionText != null)
@@ -459,6 +501,7 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
             if (hideQuizAfterCorrect)
                 SetPanelVisible(quizPanel, false, quizPanelChildName);
 
+            part3VisualDemo?.RestoreStickerAfterQuiz();
             onCorrectAnswer?.Invoke();
             return;
         }
@@ -503,6 +546,8 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
 
         if (dialogueManager != null)
             dialogueManager.StopPlayback();
+
+        SetPromptSkipButtonsVisible(false);
     }
 
     private void BindQuizButtonsIfNeeded()
@@ -596,6 +641,89 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
         }
     }
 
+
+    private void SetPromptSkipButtonsVisible(bool visible)
+    {
+        EnsurePromptSkipButton();
+
+        if (promptSkipButton != null)
+            promptSkipButton.gameObject.SetActive(visible);
+    }
+
+    private void EnsurePromptSkipButton()
+    {
+        if (nursePromptPanel == null)
+            nursePromptPanel = FindSceneObjectByName(promptPanelName);
+
+        if (nursePromptPanel == null)
+            return;
+
+        if (promptSkipButton != null && promptSkipButton.transform.IsChildOf(nursePromptPanel.transform))
+        {
+            BindPromptSkipButton(promptSkipButton);
+            return;
+        }
+
+        Transform existing = FindDeepChild(nursePromptPanel.transform, "SkipVoice_Button");
+        if (existing != null)
+        {
+            promptSkipButton = existing.GetComponent<Button>();
+            if (promptSkipButton == null)
+                promptSkipButton = existing.gameObject.AddComponent<Button>();
+        }
+
+        if (promptSkipButton == null)
+            promptSkipButton = CreatePromptSkipButton();
+
+        BindPromptSkipButton(promptSkipButton);
+    }
+
+    private Button CreatePromptSkipButton()
+    {
+        GameObject buttonObject = new GameObject("SkipVoice_Button");
+        buttonObject.transform.SetParent(nursePromptPanel.transform, false);
+
+        RectTransform rectTransform = buttonObject.AddComponent<RectTransform>();
+        rectTransform.anchorMin = new Vector2(0.5f, 0f);
+        rectTransform.anchorMax = new Vector2(0.5f, 0f);
+        rectTransform.pivot = new Vector2(0.5f, 0f);
+        rectTransform.anchoredPosition = new Vector2(0f, 14f);
+        rectTransform.sizeDelta = new Vector2(160f, 34f);
+
+        Image image = buttonObject.AddComponent<Image>();
+        image.color = new Color(1f, 1f, 1f, 0.92f);
+
+        Button button = buttonObject.AddComponent<Button>();
+        button.targetGraphic = image;
+
+        GameObject labelObject = new GameObject("Label");
+        labelObject.transform.SetParent(buttonObject.transform, false);
+
+        RectTransform labelRectTransform = labelObject.AddComponent<RectTransform>();
+        labelRectTransform.anchorMin = Vector2.zero;
+        labelRectTransform.anchorMax = Vector2.one;
+        labelRectTransform.offsetMin = Vector2.zero;
+        labelRectTransform.offsetMax = Vector2.zero;
+
+        Text label = labelObject.AddComponent<Text>();
+        label.text = "Skip Voice";
+        label.alignment = TextAnchor.MiddleCenter;
+        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        label.fontSize = 18;
+        label.color = new Color(0.25f, 0.25f, 0.25f, 1f);
+
+        buttonObject.SetActive(false);
+        return button;
+    }
+
+    private void BindPromptSkipButton(Button button)
+    {
+        if (button == null)
+            return;
+
+        button.onClick.RemoveListener(DebugSkipCurrentNurseCheck);
+        button.onClick.AddListener(DebugSkipCurrentNurseCheck);
+    }
     private void ResetBackendGate()
     {
         lastProcessedBackendJson = null;
@@ -603,6 +731,8 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
 
         if (network == null)
             network = FindObjectOfType<RunAI_Network>();
+        if (part3VisualDemo == null)
+            part3VisualDemo = FindObjectOfType<Part3VisualDemoController>(true);
 
         if (network != null && ignoreFirstBackendJson && !string.IsNullOrWhiteSpace(network.LastJson))
         {
@@ -695,6 +825,129 @@ public class PediatricVitalSignsPart5Flow : MonoBehaviour
             || buttonName.IndexOf("ok", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
+
+    private static void PrepareDesignedQuizPanel(GameObject target, string preferredChildName)
+    {
+        Transform root = target != null ? FindDeepChild(target.transform, preferredChildName) ?? target.transform : null;
+        if (root == null)
+            return;
+
+        string[] requiredChildren = { "QUIZ", "Question_BG_Plate", "Question_Text", "Divider_Line", "Btn_A", "Btn_B", "Btn_C", "Btn_D" };
+        foreach (string childName in requiredChildren)
+        {
+            Transform child = FindDeepChild(root, childName);
+            if (child != null)
+                child.gameObject.SetActive(true);
+        }
+
+        foreach (CanvasGroup group in root.GetComponentsInChildren<CanvasGroup>(true))
+        {
+            group.alpha = 1f;
+            group.interactable = true;
+            group.blocksRaycasts = true;
+        }
+
+        foreach (Graphic graphic in root.GetComponentsInChildren<Graphic>(true))
+            graphic.enabled = true;
+
+        foreach (TMP_Text text in root.GetComponentsInChildren<TMP_Text>(true))
+        {
+            text.enabled = true;
+            Color color = text.color;
+            color.a = 1f;
+            text.color = color;
+        }
+    }
+
+
+
+    private static void EnsureQuizHeaderOverlay(Transform root, string title, string question)
+    {
+        if (root == null)
+            return;
+
+        TextMeshProUGUI titleText = GetOrCreateQuizOverlayText(root, "Runtime_Quiz_Title");
+        ConfigureQuizOverlayText(titleText, title, 42f, new Vector2(0f, -34f), new Vector2(920f, 70f));
+
+        TextMeshProUGUI questionText = GetOrCreateQuizOverlayText(root, "Runtime_Quiz_Question");
+        ConfigureQuizOverlayText(questionText, question, 34f, new Vector2(0f, -112f), new Vector2(980f, 110f));
+    }
+
+    private static TextMeshProUGUI GetOrCreateQuizOverlayText(Transform root, string objectName)
+    {
+        Transform existing = FindDeepChild(root, objectName);
+        GameObject textObject = existing != null ? existing.gameObject : new GameObject(objectName, typeof(RectTransform));
+        if (existing == null)
+            textObject.transform.SetParent(root, false);
+
+        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
+        if (text == null)
+            text = textObject.AddComponent<TextMeshProUGUI>();
+
+        textObject.SetActive(true);
+        text.transform.SetAsLastSibling();
+        return text;
+    }
+
+    private static void ConfigureQuizOverlayText(TextMeshProUGUI text, string value, float fontSize, Vector2 anchoredPosition, Vector2 size)
+    {
+        if (text == null)
+            return;
+
+        RectTransform rect = text.rectTransform;
+        rect.anchorMin = new Vector2(0.5f, 1f);
+        rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = anchoredPosition;
+        rect.sizeDelta = size;
+        rect.localScale = Vector3.one;
+
+        text.text = value;
+        text.enabled = true;
+        text.raycastTarget = false;
+        text.alignment = TextAlignmentOptions.Center;
+        text.enableAutoSizing = true;
+        text.fontSizeMax = fontSize;
+        text.fontSizeMin = Mathf.Max(18f, fontSize * 0.55f);
+        text.color = Color.white;
+    }
+    private static void RestoreDesignedQuizText(GameObject target, string preferredChildName, string title, string question)
+    {
+        Transform root = target != null ? FindDeepChild(target.transform, preferredChildName) ?? target.transform : null;
+        if (root == null)
+            return;
+
+        SetDesignedText(root, "QUIZ", title);
+        SetDesignedText(root, "Question_Text", question);
+    }
+
+    private static void SetDesignedText(Transform root, string childName, string value)
+    {
+        Transform child = FindDeepChild(root, childName);
+        if (child == null)
+            return;
+
+        TMP_Text tmp = child.GetComponent<TMP_Text>() ?? child.GetComponentInChildren<TMP_Text>(true);
+        if (tmp != null)
+        {
+            tmp.text = value;
+            tmp.enabled = true;
+            Color color = tmp.color;
+            color.a = 1f;
+            tmp.color = color;
+            return;
+        }
+
+        Text legacy = child.GetComponent<Text>() ?? child.GetComponentInChildren<Text>(true);
+        if (legacy != null)
+        {
+            legacy.text = value;
+            legacy.enabled = true;
+            Color color = legacy.color;
+            color.a = 1f;
+            legacy.color = color;
+        }
+    }
     private static void SetPanelVisible(GameObject target, bool visible, string preferredChildName)
     {
         if (target == null)

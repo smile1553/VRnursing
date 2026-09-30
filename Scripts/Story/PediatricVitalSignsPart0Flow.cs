@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.UI;
 
 public class PediatricVitalSignsPart0Flow : MonoBehaviour
 {
@@ -10,6 +11,9 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
     [SerializeField] private TrackPointGuide doorGreetingGuide;
     [SerializeField] private RunAI_Network network;
     [SerializeField] private AudioUploader audioUploader;
+    [SerializeField] private string skipButtonName = "SkipVoice_Button";
+    [SerializeField] private bool createDoorSkipButton = true;
+    [SerializeField] private Vector3 doorSkipCameraOffset = new Vector3(0f, -0.22f, 0.9f);
 
     [Header("Backend")]
     [SerializeField] private bool advanceFromBackendJson = true;
@@ -25,6 +29,8 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
     private bool completed;
     private string lastProcessedBackendJson;
     private string initialBackendSpeechToIgnore;
+    private bool skipButtonsBound;
+    private GameObject doorSkipCanvas;
 
     private void Awake()
     {
@@ -38,6 +44,7 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
             medicalRecordCloseFlow = FindObjectOfType<MedicalRecordCloseFlow>(true);
 
         doorGreetingGuide?.Hide();
+        SetDoorSkipButtonsVisible(false);
     }
 
     private void OnEnable()
@@ -74,6 +81,9 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
 
     private void Update()
     {
+        if (doorSkipCanvas != null && doorSkipCanvas.activeSelf)
+            PlaceDoorSkipCanvas();
+
         if (!advanceFromBackendJson || !waitingForGreeting || completed)
             return;
 
@@ -126,6 +136,9 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
         waitingForGuideArrival = false;
         waitingForGreeting = true;
         ResetBackendGate("door guide arrival");
+        EnsureDoorSkipButton();
+        BindDoorSkipButtonsIfNeeded();
+        SetDoorSkipButtonsVisible(true);
         onGreetingVoiceGateStarted?.Invoke();
         Debug.Log("[Part0] Player arrived at the door. Waiting for greeting speech.", this);
     }
@@ -177,6 +190,7 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
         waitingForGuideArrival = false;
         waitingForGreeting = false;
         doorGreetingGuide?.Hide();
+        SetDoorSkipButtonsVisible(false);
 
         if (medicalRecordCloseFlow != null)
         {
@@ -191,6 +205,128 @@ public class PediatricVitalSignsPart0Flow : MonoBehaviour
         {
             Debug.LogWarning("[Part0] No MedicalRecordCloseFlow or DoorSlideOpener is assigned, so the door cannot open.", this);
         }
+    }
+
+    private void BindDoorSkipButtonsIfNeeded()
+    {
+        if (skipButtonsBound)
+            return;
+
+        EnsureDoorSkipButton();
+
+        Button[] buttons = Resources.FindObjectsOfTypeAll<Button>();
+        foreach (Button button in buttons)
+        {
+            if (button == null || button.gameObject == null || !button.gameObject.scene.IsValid())
+                continue;
+            if (button.name != skipButtonName)
+                continue;
+
+            button.onClick.RemoveListener(DebugSkipGreeting);
+            button.onClick.AddListener(DebugSkipGreeting);
+        }
+
+        skipButtonsBound = true;
+    }
+
+    private void SetDoorSkipButtonsVisible(bool visible)
+    {
+        if (string.IsNullOrWhiteSpace(skipButtonName))
+            return;
+
+        EnsureDoorSkipButton();
+
+        Button[] buttons = Resources.FindObjectsOfTypeAll<Button>();
+        foreach (Button button in buttons)
+        {
+            if (button == null || button.gameObject == null || !button.gameObject.scene.IsValid())
+                continue;
+            if (button.name != skipButtonName)
+                continue;
+
+            button.gameObject.SetActive(visible);
+        }
+
+        if (doorSkipCanvas != null)
+        {
+            doorSkipCanvas.SetActive(visible);
+            if (visible)
+                PlaceDoorSkipCanvas();
+        }
+    }
+
+    private void EnsureDoorSkipButton()
+    {
+        if (!createDoorSkipButton || doorSkipCanvas != null)
+            return;
+
+        Camera camera = Camera.main;
+        GameObject canvasObject = new GameObject("Part0_DoorSkipCanvas");
+        Canvas canvas = canvasObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.worldCamera = camera;
+        canvas.sortingOrder = 200;
+
+        CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+        scaler.dynamicPixelsPerUnit = 100f;
+        canvasObject.AddComponent<GraphicRaycaster>();
+
+        RectTransform canvasRect = canvasObject.GetComponent<RectTransform>();
+        canvasRect.sizeDelta = new Vector2(220f, 64f);
+        canvasRect.localScale = Vector3.one * 0.0022f;
+
+        GameObject buttonObject = new GameObject(skipButtonName);
+        buttonObject.transform.SetParent(canvasObject.transform, false);
+        RectTransform buttonRect = buttonObject.AddComponent<RectTransform>();
+        buttonRect.anchorMin = Vector2.zero;
+        buttonRect.anchorMax = Vector2.one;
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+
+        Image image = buttonObject.AddComponent<Image>();
+        image.color = new Color(1f, 1f, 1f, 0.92f);
+
+        Button button = buttonObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        button.onClick.AddListener(DebugSkipGreeting);
+
+        GameObject labelObject = new GameObject("Label");
+        labelObject.transform.SetParent(buttonObject.transform, false);
+        RectTransform labelRect = labelObject.AddComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = Vector2.zero;
+        labelRect.offsetMax = Vector2.zero;
+
+        Text label = labelObject.AddComponent<Text>();
+        label.text = "Skip Voice";
+        label.alignment = TextAnchor.MiddleCenter;
+        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        label.fontSize = 22;
+        label.color = new Color(0.25f, 0.25f, 0.25f, 1f);
+
+        doorSkipCanvas = canvasObject;
+        doorSkipCanvas.SetActive(false);
+        PlaceDoorSkipCanvas();
+    }
+
+    private void PlaceDoorSkipCanvas()
+    {
+        if (doorSkipCanvas == null)
+            return;
+
+        Camera camera = Camera.main;
+        if (camera == null)
+            return;
+
+        Transform cameraTransform = camera.transform;
+        doorSkipCanvas.transform.position = cameraTransform.position
+            + cameraTransform.right * doorSkipCameraOffset.x
+            + cameraTransform.up * doorSkipCameraOffset.y
+            + cameraTransform.forward * doorSkipCameraOffset.z;
+        doorSkipCanvas.transform.rotation = Quaternion.LookRotation(
+            doorSkipCanvas.transform.position - cameraTransform.position,
+            cameraTransform.up);
     }
 
     private void ResetBackendGate(string reason)

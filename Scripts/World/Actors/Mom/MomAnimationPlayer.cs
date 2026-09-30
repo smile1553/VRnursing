@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 public class MomAnimationPlayer : MonoBehaviour
 {
@@ -15,11 +17,27 @@ public class MomAnimationPlayer : MonoBehaviour
     [SerializeField] private string pointingState = "Pointing";
     [SerializeField] private string quickBowState = "Quick Informal Bow";
     [SerializeField] private string talkingState = "Talking";
+    [SerializeField] private string bendState = "Armature|MomBend";
+
+    [Header("Clip Fallbacks")]
+    [SerializeField] private AnimationClip momBendClip;
+
+    private PlayableGraph clipGraph;
 
     private void Awake()
     {
         if (animator == null)
             animator = GetComponent<Animator>();
+    }
+
+    private void OnDisable()
+    {
+        StopClipFallback();
+    }
+
+    private void OnDestroy()
+    {
+        StopClipFallback();
     }
 
     public void PlayAngry()
@@ -29,7 +47,7 @@ public class MomAnimationPlayer : MonoBehaviour
 
     public void PlayClapping()
     {
-        PlayState(clappingState);
+        PlayFirstAvailableState(clappingState, "Base Layer.Clapping", "Clapping");
     }
 
     public void PlayWalkStart()
@@ -55,6 +73,14 @@ public class MomAnimationPlayer : MonoBehaviour
     public void PlayTalking()
     {
         PlayState(talkingState);
+    }
+
+    public void PlayBend()
+    {
+        if (PlayFirstAvailableStateDirect(bendState, "Base Layer.Armature|MomBend", "Armature|MomBend", "Base Layer.MomBend", "MomBend", "Mom Bend"))
+            return;
+
+        PlayClipFallback(ref momBendClip, true, "MomBend", "Armature|MomBend", "Mom Bend");
     }
 
     public void PlayCustom(string stateName)
@@ -83,9 +109,128 @@ public class MomAnimationPlayer : MonoBehaviour
             return;
         }
 
+        StopClipFallback();
         if (logEvents)
             Debug.Log($"[MomAnimationPlayer] Play animation: {stateName}", this);
 
         animator.CrossFadeInFixedTime(stateHash, fadeDuration, layerIndex);
+    }
+
+    private bool PlayFirstAvailableState(params string[] stateNames)
+    {
+        if (animator == null)
+        {
+            Debug.LogWarning("[MomAnimationPlayer] Animator is missing.", this);
+            return false;
+        }
+
+        foreach (string stateName in stateNames)
+        {
+            if (string.IsNullOrWhiteSpace(stateName))
+                continue;
+
+            int stateHash = Animator.StringToHash(stateName);
+            if (!animator.HasState(layerIndex, stateHash))
+                continue;
+
+            StopClipFallback();
+            if (logEvents)
+                Debug.Log($"[MomAnimationPlayer] Play animation: {stateName}", this);
+
+            animator.CrossFadeInFixedTime(stateHash, fadeDuration, layerIndex);
+            return true;
+        }
+
+        Debug.LogWarning("[MomAnimationPlayer] None of the requested animator states were found.", this);
+        return false;
+    }
+
+    private bool PlayFirstAvailableStateDirect(params string[] stateNames)
+    {
+        if (animator == null)
+        {
+            Debug.LogWarning("[MomAnimationPlayer] Animator is missing.", this);
+            return false;
+        }
+
+        foreach (string stateName in stateNames)
+        {
+            if (string.IsNullOrWhiteSpace(stateName))
+                continue;
+
+            int stateHash = Animator.StringToHash(stateName);
+            if (!animator.HasState(layerIndex, stateHash))
+                continue;
+
+            StopClipFallback();
+            if (logEvents)
+                Debug.Log($"[MomAnimationPlayer] Play animation: {stateName}", this);
+
+            animator.Play(stateHash, layerIndex, 0f);
+            animator.Update(0f);
+            return true;
+        }
+
+        Debug.LogWarning("[MomAnimationPlayer] None of the requested animator states were found. Trying clip fallback.", this);
+        return false;
+    }
+
+    private void PlayClipFallback(ref AnimationClip assignedClip, bool loop, params string[] clipNames)
+    {
+        if (animator == null)
+        {
+            Debug.LogWarning("[MomAnimationPlayer] Animator is missing.", this);
+            return;
+        }
+
+        if (assignedClip == null)
+            assignedClip = FindAnimationClipByName(clipNames);
+
+        if (assignedClip == null)
+        {
+            Debug.LogWarning("[MomAnimationPlayer] AnimationClip fallback not found. Drag MomBend clip into Mom Bend Clip.", this);
+            return;
+        }
+
+        StopClipFallback();
+        if (logEvents)
+            Debug.Log($"[MomAnimationPlayer] Play clip fallback: {assignedClip.name}", this);
+
+        clipGraph = PlayableGraph.Create($"{name}_{assignedClip.name}_Fallback");
+        AnimationClipPlayable playable = AnimationClipPlayable.Create(clipGraph, assignedClip);
+        playable.SetApplyFootIK(false);
+        playable.SetDuration(assignedClip.length);
+        playable.SetTime(0d);
+        playable.SetSpeed(1d);
+        if (loop)
+            playable.SetDuration(double.PositiveInfinity);
+
+        AnimationPlayableOutput output = AnimationPlayableOutput.Create(clipGraph, "Animation", animator);
+        output.SetSourcePlayable(playable);
+        clipGraph.Play();
+    }
+
+    private void StopClipFallback()
+    {
+        if (clipGraph.IsValid())
+            clipGraph.Destroy();
+    }
+
+    private static AnimationClip FindAnimationClipByName(params string[] clipNames)
+    {
+        AnimationClip[] clips = Resources.FindObjectsOfTypeAll<AnimationClip>();
+        foreach (string rawName in clipNames)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+                continue;
+
+            foreach (AnimationClip clip in clips)
+            {
+                if (clip != null && clip.name.IndexOf(rawName, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    return clip;
+            }
+        }
+
+        return null;
     }
 }

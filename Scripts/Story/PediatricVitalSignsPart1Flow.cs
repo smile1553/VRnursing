@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -10,6 +10,7 @@ public class PediatricVitalSignsPart1Flow : MonoBehaviour
 {
     [Header("Panels")]
     [SerializeField] private GameObject instructionPanel;
+    [SerializeField] private string instructionPanelName = "Instruction_Canvas";
     [SerializeField] private GameObject dialoguePanel;
     [SerializeField] private GameObject quizPanel;
 
@@ -159,6 +160,8 @@ public class PediatricVitalSignsPart1Flow : MonoBehaviour
 
     private void Update()
     {
+        SyncInstructionSkipButton();
+
         if (hideCombinedKidDuringPart1)
             SetCombinedKidVisible(false);
 
@@ -620,25 +623,85 @@ public class PediatricVitalSignsPart1Flow : MonoBehaviour
         Debug.Log("[Part1] Cached backend speech ignored on gate release (" + reason + "): " + initialBackendSpeechToIgnore, this);
     }
 
+    private void SyncInstructionSkipButton()
+    {
+        GameObject instructionRoot = ResolveInstructionPanelRoot();
+        if (instructionRoot == null)
+            return;
+
+        Transform skipTransform = FindDeepChild(instructionRoot.transform, "SkipVoice_Button");
+        if (skipTransform == null)
+            return;
+
+        Transform topHintTransform = FindDeepChild(instructionRoot.transform, "TopHint_Panel");
+        bool shouldShow = startDialogueFromBackendJson
+            && dialogueIndex < 0
+            && instructionRoot.activeInHierarchy
+            && (topHintTransform == null || topHintTransform.gameObject.activeInHierarchy);
+
+        if (skipTransform.gameObject.activeSelf != shouldShow)
+            skipTransform.gameObject.SetActive(shouldShow);
+
+        if (!shouldShow)
+            return;
+
+        Button skipButton = skipTransform.GetComponent<Button>();
+        if (skipButton != null)
+        {
+            skipButton.onClick.RemoveListener(SkipVoiceAndStartDialogue);
+            skipButton.onClick.AddListener(SkipVoiceAndStartDialogue);
+        }
+    }
+
     private void HideInstructionUI()
     {
-        if (instructionPanel == null)
+        GameObject instructionRoot = ResolveInstructionPanelRoot();
+        if (instructionRoot == null)
             return;
 
-        if (!instructionPanel.activeSelf)
+        if (!instructionRoot.activeSelf)
             return;
 
-        Canvas canvas = instructionPanel.GetComponent<Canvas>();
+        Canvas canvas = instructionRoot.GetComponent<Canvas>();
         if (canvas == null)
         {
-            instructionPanel.SetActive(false);
+            instructionRoot.SetActive(false);
             return;
         }
 
-        SetChildVisible(instructionPanel.transform, "TopHint_Panel", false);
-        SetChildVisible(instructionPanel.transform, "SkipVoice_Button", false);
+        SetChildVisible(instructionRoot.transform, "TopHint_Panel", false);
+        SetChildVisible(instructionRoot.transform, "SkipVoice_Button", false);
     }
 
+    private GameObject ResolveInstructionPanelRoot()
+    {
+        GameObject byName = FindSceneObjectByName(instructionPanelName);
+        if (byName != null)
+        {
+            instructionPanel = byName;
+            return instructionPanel;
+        }
+
+        if (instructionPanel == null)
+            return null;
+
+        Transform root = instructionPanel.transform;
+        while (root != null)
+        {
+            if (root.GetComponent<Canvas>() != null && FindDeepChild(root, "SkipVoice_Button") != null)
+            {
+                instructionPanel = root.gameObject;
+                return instructionPanel;
+            }
+
+            root = root.parent;
+        }
+
+        if (FindDeepChild(instructionPanel.transform, "SkipVoice_Button") != null)
+            return instructionPanel;
+
+        return null;
+    }
     private static void SetChildVisible(Transform parent, string childName, bool visible)
     {
         Transform child = FindDeepChild(parent, childName);
