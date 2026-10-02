@@ -20,6 +20,8 @@ public class LoginController : MonoBehaviour
     [SerializeField] ExperimentSessionClient sessionClient;
     [SerializeField] StudentResultUploader resultUploader;
     [SerializeField] bool requireStudentId = true;
+    [Tooltip("Start pose: metres to step back from the login panel (+ = farther, - = closer).")]
+    [SerializeField] float loginStartExtraDistance = 0.3f;
 
     [Header("Ward Entry Flow")]
     [SerializeField] bool requireGreetingBeforeWardEntry = true;
@@ -349,25 +351,102 @@ public class LoginController : MonoBehaviour
         void Emit(string signalName);
     }
 
+    // At start the player stands in front of the login panel, looking straight at it.
     IEnumerator AlignOnStart()
     {
-        Vector3 targetCamPos = new Vector3(5.173f, 1.077f, -1.985f);
-        const float targetYaw = 180.954f;
         const int initialFrameDelay = 3;
         const int maxAttempts = 6;
 
         for (int i = 0; i < initialFrameDelay; i++)
             yield return null;
 
+        bool hasScenePose = false;
+        Vector3 sceneCamPos = Vector3.zero;
+        float sceneRigY = 0f;
+
         for (int i = 0; i < maxAttempts; i++)
         {
             yield return null;
-            if (Camera.main == null) continue;
+            Camera cam = Camera.main;
+            if (cam == null) continue;
             if (xrRig == null) yield break;
-            MoveRigToPose(targetCamPos, targetYaw);
-            yield return null;
-            MoveRigToPose(targetCamPos, targetYaw);
+
+            if (!hasScenePose)
+            {
+                hasScenePose = true;
+                sceneCamPos = cam.transform.position;
+                sceneRigY = xrRig.position.y;
+            }
+
+            if (TryGetLoginViewPose(sceneCamPos, out Vector3 camPos, out float yaw, out float panelHeight))
+            {
+                FaceLoginPanel(cam, camPos, yaw, sceneRigY, panelHeight);
+                yield return null;
+                FaceLoginPanel(cam, camPos, yaw, sceneRigY, panelHeight);
+                if (i == 0)
+                    RuntimeLog.Info($"[LoginController] Start pose: facing login panel, camPos={FormatVec(cam.transform.position)} yaw={yaw:0.#}");
+            }
+            else
+            {
+                // No login panel found: old fixed start pose.
+                Vector3 targetCamPos = new Vector3(5.173f, 1.077f, -1.985f);
+                const float targetYaw = 180.954f;
+                MoveRigToPose(targetCamPos, targetYaw);
+                yield return null;
+                MoveRigToPose(targetCamPos, targetYaw);
+            }
         }
+    }
+
+    // Where the camera should be (XZ) and which way it should look so the login panel is
+    // straight ahead. Keeps the scene's own start spot when that is already in front of the
+    // panel; otherwise stands 2.2 m in front of it.
+    bool TryGetLoginViewPose(Vector3 sceneCamPos, out Vector3 camPos, out float yaw, out float panelHeight)
+    {
+        camPos = sceneCamPos;
+        yaw = 0f;
+        panelHeight = 1.3f;
+        if (loginUIRoot == null)
+            return false;
+
+        Transform panel = loginUIRoot.transform;
+        Canvas canvas = loginUIRoot.GetComponentInParent<Canvas>(true);
+        if (canvas != null)
+            panel = canvas.rootCanvas != null ? canvas.rootCanvas.transform : canvas.transform;
+
+        Vector3 panelPos = panel.position;
+        panelHeight = panelPos.y;
+        Vector3 normal = Vector3.ProjectOnPlane(panel.forward, Vector3.up);   // readable when looking along it
+        if (normal.sqrMagnitude < 1e-6f)
+            return false;
+        normal.Normalize();
+
+        Vector3 toPanel = Vector3.ProjectOnPlane(panelPos - sceneCamPos, Vector3.up);
+        float distance = toPanel.magnitude;
+        bool sceneSpotIsGood = distance > 1.0f && distance < 4.5f && Vector3.Angle(toPanel, normal) < 40f;
+        if (!sceneSpotIsGood)
+        {
+            camPos = panelPos - normal * 2.2f;
+            toPanel = normal;
+        }
+
+        // Step back (or forward) along the viewing direction.
+        camPos -= toPanel.normalized * loginStartExtraDistance;
+
+        yaw = Mathf.Atan2(toPanel.x, toPanel.z) * Mathf.Rad2Deg;
+        return true;
+    }
+
+    void FaceLoginPanel(Camera cam, Vector3 camPos, float yawDeg, float sceneRigY, float panelHeight)
+    {
+        float yawDelta = Mathf.DeltaAngle(cam.transform.rotation.eulerAngles.y, yawDeg);
+        xrRig.RotateAround(cam.transform.position, Vector3.up, yawDelta);
+
+        Vector3 camOffset = cam.transform.position - xrRig.position;
+        // With a headset the floor stays the floor. In the editor without a headset the camera
+        // sits at the rig's feet, so lift it to the height of the panel.
+        float rigY = camOffset.y > 0.5f ? sceneRigY : Mathf.Max(1.0f, panelHeight) - camOffset.y;
+        xrRig.position = new Vector3(camPos.x - camOffset.x, rigY, camPos.z - camOffset.z);
     }
 
     void LogPose(string label, Transform cam, Transform rig, Transform spawn)
