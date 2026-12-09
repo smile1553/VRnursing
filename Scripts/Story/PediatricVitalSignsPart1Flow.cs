@@ -258,6 +258,15 @@ public class PediatricVitalSignsPart1Flow : MonoBehaviour
 
         if (dialogueIndex >= FallbackDialogues.Length)
         {
+            if (DemoRecordingMode.ShortEarDemo)
+            {
+                // Short demo: no Quiz 01, go straight on to the ear temperature.
+                Debug.Log("[Part1] Short demo: skipping Quiz 1.", this);
+                SetPanelVisible(dialoguePanel, false, "Dialogue_Panel");
+                SetPanelVisible(quizPanel, false, "Quiz_Panel_1");
+                StartNextPartFlow();
+                return;
+            }
             ShowQuiz();
             return;
         }
@@ -449,6 +458,19 @@ public class PediatricVitalSignsPart1Flow : MonoBehaviour
     {
         if (!startNextPartAfterCorrect)
             return;
+
+        // Short demo: greeting is done, go straight to the ear temperature (part 5).
+        if (DemoRecordingMode.ShortEarDemo)
+        {
+            PediatricVitalSignsPart5Flow earFlow = FindObjectOfType<PediatricVitalSignsPart5Flow>(true);
+            if (earFlow != null)
+            {
+                Debug.Log("[Part1] Short demo: skipping parts 2-4, starting part 5 (ear temperature).", this);
+                earFlow.StartPart5();
+                return;
+            }
+            Debug.LogWarning("[Part1] Short demo: Part5 flow not found, continuing with part 2.", this);
+        }
 
         if (nextPartFlow == null)
             nextPartFlow = FindObjectOfType<PediatricVitalSignsPart2Flow>(true);

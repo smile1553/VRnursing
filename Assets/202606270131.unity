@@ -1382,6 +1382,10 @@ MonoBehaviour:
   nursePromptText: {fileID: 537486446}
   network: {fileID: 1646768347}
   advanceFromBackendJson: 1
+  breathingTimerDiameter: 0.22
+  breathingTimerOffset: {x: 0, y: -0.085, z: 0.95}
+  breathingTimerStopwatch: 1
+  stopRhymeWhenTimerEnds: 1
   respirationKeywords: "\u89C0\u5BDF\u8D77\u4F0F|\u8A08\u7B97\u547C\u5438\u6B21\u6578|\u89C0\u5BDF|\u8D77\u4F0F|\u547C\u5438\u6B21\u6578"
   heartbeatKeywords: "\u5FC3\u8DF3|\u807D\u8A3A\u5668|\u4E0D\u6703\u75DB|\u6478\u6478|\u807D\u807D"
   respirationActionTags: explain_resp_first
@@ -5606,6 +5610,11 @@ MonoBehaviour:
   heartbeatLayoutOffset: {x: 0, y: -0.04, z: 0.95}
   heartbeatLayoutDiameter: 0.16
   showRingCaps: 0
+  stopwatchStyle: 0
+  faceColor: {r: 0.95686275, g: 0.94509804, b: 0.91764706, a: 1}
+  tickColor: {r: 0.2901961, g: 0.30980393, b: 0.34117648, a: 1}
+  handColor: {r: 0.8509804, g: 0.2901961, b: 0.23921569, a: 1}
+  stopwatchDigitColor: {r: 0.13333334, g: 0.14901961, b: 0.17254902, a: 1}
   duration: 60
   startOnAwake: 1
   warningTime: 10
@@ -9724,6 +9733,7 @@ MonoBehaviour:
   holdLoopAt: 0.92
   holdLoopFrom: 0.15
   holdLoopBlendSeconds: 0.45
+  guardHeadNeck: 1
   pointEarOnIdle: 1
   pointLeftEar: 1
   pointEarFingerReach: 1.9
@@ -9739,6 +9749,20 @@ MonoBehaviour:
   thermometerGiveTime: 0.9
   thermometerToBearTime: 0.7
   thermometerHoldRotation: {x: 0, y: 0, z: 0}
+  thermometerStraightIntoBearEar: 1
+  bearWristRoll: 60
+  bearProbeFromBehind: 0.6
+  leftArmHugsBear: 1
+  bearHugHandAcross: 0
+  bearHugHandLow: 0.02
+  bearHugHandFlat: 0.85
+  bearHugFingerCurl: 0.6
+  bearHugArmStretch: 0.75
+  bearHugMaxPullIn: 0.12
+  bearGripDeeper: 0
+  bearGripCurl: 1.3
+  bearGripFlipCurl: 0
+  bearHoldWristBend: 55
   bearEarSide: 0.7
   bearEarHeight: 0.36
   bearOnLapForward: 0.32
@@ -9755,6 +9779,9 @@ MonoBehaviour:
   bedLayers:
     serializedVersion: 2
     m_Bits: 4294967295
+  lyingLower: 0.05
+  kickingLower: 0
+  bedMinSize: 0.45
   naturalBedMoves: 1
   lieDownSeconds: 2.4
   sitUpSeconds: 2.2
@@ -16239,6 +16266,8 @@ MonoBehaviour:
   followLerp: 12
   extraLocalOffset: {x: -0.06, y: 0, z: 0}
   fixedRaise: 0.055
+  sameDepthAsHud: 1
+  sortingOrder: 45
   hidePanelOnStart: 1
   hideHudWhenPanelOpens: 1
   hudRoot: {fileID: 778826574}
@@ -33823,6 +33852,11 @@ MonoBehaviour:
   microphoneDeviceIndex: -1
   startRetryInterval: 1
   startRetryMaxTimes: 10
+  skipVirtualMicsOnPc: 1
+  dropWhileCharacterSpeaks: 1
+  characterOverlapToDrop: 0.5
+  characterVoiceTail: 0.4
+  minVoiceClipSeconds: 0.6
 --- !u!4 &1646768349
 Transform:
   m_ObjectHideFlags: 0
@@ -44886,6 +44920,60 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 6083769105719057717, guid: 42ad6acff6a7ae142a3c128c35935566, type: 3}
   m_PrefabInstance: {fileID: 1991231124}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1995751988
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1995751990}
+  - component: {fileID: 1995751989}
+  m_Layer: 0
+  m_Name: DEMO_SETTINGS
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1995751989
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1995751988}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 64b25b0200269a44785981434d5a1099, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  shortEarTemperatureDemo: 1
+  emotionControlsOnController: 1
+  emotionUpKey: 280
+  emotionDownKey: 281
+  emotionStep: 2.5
+  hideSkipButtons: 1
+  skipNameContains: skip
+  skipKey: 289
+  skipControllerButton: 5
+  skipControllerCooldown: 0.6
+--- !u!4 &1995751990
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1995751988}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: 0.17364816, z: -0, w: 0.9848078}
+  m_LocalPosition: {x: 1.6950002, y: 1.106, z: -6.9}
+  m_LocalScale: {x: 0.05, y: 0.05, z: 0.05}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1999526676
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -65293,6 +65381,7 @@ SceneRoots:
   - {fileID: 2018320743}
   - {fileID: 1292577247}
   - {fileID: 1171287556}
+  - {fileID: 1995751990}
   - {fileID: 77104947}
   - {fileID: 1961724396}
   - {fileID: 489059590}

@@ -88,6 +88,17 @@ public class AudioUploader : MonoBehaviour
     public event Action<AudioAnalysisResponse, string> AudioResponseAccepted;
     public event Action AudioProcessingStateChanged;
 
+    // Demo control (DemoRecordingMode): a tension change made by the presenter goes through
+    // the same path as a spoken sentence, so Yaya, the emotion bar and the calm-down gates
+    // all follow it. It has intent "neutral", so the tone score is not touched.
+    public void InjectDemoResponse(AudioAnalysisResponse response, string json)
+    {
+        if (response == null)
+            return;
+        AudioResponseAccepted?.Invoke(response, json);
+        Debug.Log($"[AudioUploader] demo control: tension={response.tension:0.0} state={response.ResolvedKidEmotionState}");
+    }
+
     public bool IsAudioProcessingIdle => outstandingRequestCount == 0 &&
         pendingUploads.Count == 0 && !uploadInProgress &&
         loopRoutine == null && !pushToTalkRecording;

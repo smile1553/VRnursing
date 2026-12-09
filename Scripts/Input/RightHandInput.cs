@@ -178,7 +178,8 @@ public class RightHandInput : MonoBehaviour
             triggerPressedLastFrame = false;
         }
 
-        if (usePrimaryButton && xrDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool primaryPressed))
+        // In the short demo A raises Yaya's emotion (DemoRecordingMode), so it does not click.
+        if (usePrimaryButton && !DemoRecordingMode.ShortEarDemo && xrDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool primaryPressed))
         {
             if (primaryPressed && !primaryPressedLastFrame)
             {

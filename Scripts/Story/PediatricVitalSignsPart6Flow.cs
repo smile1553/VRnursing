@@ -267,6 +267,16 @@ public class PediatricVitalSignsPart6Flow : MonoBehaviour
             yield return new WaitForSeconds(Mathf.Max(0.5f, earDirectionHintSeconds));
         }
 
+        // Short demo: the story ends after the ear-pull card -> result screen.
+        if (DemoRecordingMode.ShortEarDemo)
+        {
+            Debug.Log("[Part6] Short demo: ending after the ear-pull card, showing the result.", this);
+            SetPanelVisible(nursePromptPanel, false, "TopHint_Panel");
+            SetPromptSkipButtonsVisible(false);
+            PartScoreBoard.Complete();
+            yield break;
+        }
+
         // 1) Nurse explains pulling the ear (keywords or Skip).
         ShowNursePrompt(PromptPullEar, WaitingForNurseAction.PullEarAndExplain);
         yield return WaitForNurseActionOrSkip();
@@ -959,7 +969,13 @@ public class PediatricVitalSignsPart6Flow : MonoBehaviour
         Debug.Log("[Part6] Quiz 6 closed.", this);
         onQuizClosed?.Invoke();
 
-        if (startPart7AfterQuiz)
+        if (DemoRecordingMode.ShortEarDemo)
+        {
+            // Short demo: ear temperature done -> result screen.
+            Debug.Log("[Part6] Short demo: skipping parts 7-9, showing the result.", this);
+            PartScoreBoard.Complete();
+        }
+        else if (startPart7AfterQuiz)
             PediatricVitalSignsPart7Flow.FindOrCreate().StartPart7();
     }
 

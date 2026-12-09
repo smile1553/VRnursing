@@ -14,6 +14,28 @@ using UnityEngine.UI;
 public class DemoRecordingMode : MonoBehaviour
 {
     const string PrefKey = "DemoRecording.HideSkipButtons.v2";
+    const string ShortDemoKey = "DemoRecording.ShortEarDemo.v1";
+
+    [Header("Short demo")]
+    [Tooltip("Short demo: login -> greeting (part 0-1) -> ear temperature (part 5-6) -> result screen. " +
+             "Parts 2-4 and 7-9 are skipped. For a build, put this component on an object in the scene and tick it there.")]
+    public bool shortEarTemperatureDemo = false;
+
+    // True when the short ear-temperature demo is on (used by the story parts).
+    public static bool ShortEarDemo => instance != null ? instance.shortEarTemperatureDemo : PlayerPrefs.GetInt(ShortDemoKey, 0) == 1;
+    bool lastShortSaved;
+
+    [Header("Demo buttons, same idea on both hands (only while the short demo is on)")]
+    [Tooltip("Trigger = click, upper button (B / Y) = skip, lower button = emotion: right A = up one zone, left X = down one zone. " +
+             "In the demo A no longer clicks and A / X no longer reset the height.")]
+    public bool emotionControlsOnController = true;
+    [Tooltip("Keyboard keys for the same thing on the computer.")]
+    public KeyCode emotionUpKey = KeyCode.PageUp;
+    public KeyCode emotionDownKey = KeyCode.PageDown;
+    [Tooltip("How much one press changes the tension (2.5 = one zone: calm / uneasy / crying / meltdown).")]
+    public float emotionStep = 2.5f;
+    bool rightAWasDown, leftXWasDown;
+    float nextEmotionPress;
 
     [Tooltip("Ticked = every Skip button is invisible (for recording a demo video). Remembered between plays.")]
     public bool hideSkipButtons = true;
@@ -48,12 +70,22 @@ public class DemoRecordingMode : MonoBehaviour
         instance = go.AddComponent<DemoRecordingMode>();
         instance.hideSkipButtons = PlayerPrefs.GetInt(PrefKey, 1) == 1;   // hidden unless it was unticked on this device
         instance.lastSaved = instance.hideSkipButtons;
+        instance.shortEarTemperatureDemo = PlayerPrefs.GetInt(ShortDemoKey, 0) == 1;
+        instance.lastShortSaved = instance.shortEarTemperatureDemo;
         DontDestroyOnLoad(go);
         Debug.Log($"[DemoRecording] Hide Skip Buttons = {instance.hideSkipButtons} (change it on the 'DEMO_SETTINGS' object in the Hierarchy while playing).");
     }
 
     void LateUpdate()
     {
+        if (shortEarTemperatureDemo != lastShortSaved)
+        {
+            lastShortSaved = shortEarTemperatureDemo;
+            PlayerPrefs.SetInt(ShortDemoKey, shortEarTemperatureDemo ? 1 : 0);
+            PlayerPrefs.Save();
+            Debug.Log($"[DemoRecording] Short ear-temperature demo = {shortEarTemperatureDemo}");
+        }
+
         if (hideSkipButtons != lastSaved)
         {
             lastSaved = hideSkipButtons;
@@ -93,6 +125,9 @@ public class DemoRecordingMode : MonoBehaviour
             group.interactable = !hideSkipButtons;
         }
 
+        if (ShortEarDemo)
+            UpdateEmotionControls();
+
         bool controllerSkip = ControllerSkipPressed();
         if ((hideSkipButtons && SkipKeyPressed()) || controllerSkip)
         {
@@ -107,6 +142,73 @@ public class DemoRecordingMode : MonoBehaviour
                     break;
                 }
             }
+        }
+    }
+
+    // ---- Demo emotion control -----------------------------------------------------------
+    void UpdateEmotionControls()
+    {
+        int dir = 0;
+        if (KeyPressed(emotionUpKey)) dir = 1;
+        else if (KeyPressed(emotionDownKey)) dir = -1;
+
+        if (emotionControlsOnController)
+        {
+            bool up = ButtonClicked(UnityEngine.XR.InputDeviceCharacteristics.Right, UnityEngine.XR.CommonUsages.primaryButton, ref rightAWasDown);   // right A
+            bool down = ButtonClicked(UnityEngine.XR.InputDeviceCharacteristics.Left, UnityEngine.XR.CommonUsages.primaryButton, ref leftXWasDown);  // left X
+            if (up) dir = 1;
+            else if (down) dir = -1;
+        }
+
+        if (dir == 0 || Time.unscaledTime < nextEmotionPress)
+            return;
+        nextEmotionPress = Time.unscaledTime + 0.4f;
+        StartCoroutine(SendEmotionChange(dir * Mathf.Abs(emotionStep)));
+    }
+
+    bool ButtonClicked(UnityEngine.XR.InputDeviceCharacteristics side, UnityEngine.XR.InputFeatureUsage<bool> usage, ref bool wasDown)
+    {
+        UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
+            UnityEngine.XR.InputDeviceCharacteristics.Controller | side, xrDevices);
+        bool down = false;
+        foreach (UnityEngine.XR.InputDevice device in xrDevices)
+            if (device.TryGetFeatureValue(usage, out bool pressed) && pressed)
+                down = true;
+        bool clicked = down && !wasDown;
+        wasDown = down;
+        return clicked;
+    }
+
+    System.Collections.IEnumerator SendEmotionChange(float delta)
+    {
+        RunAI_Network network = FindObjectOfType<RunAI_Network>();
+        string baseUrl = network != null ? (network.serverBaseUrl ?? "").TrimEnd('/') : "";
+        if (string.IsNullOrEmpty(baseUrl))
+        {
+            Debug.LogWarning("[DemoRecording] Emotion change: the backend is not connected.");
+            yield break;
+        }
+        string body = "{\"delta\":" + delta.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                      ",\"scenarioStepId\":\"" + ScenarioProgress.Current + "\"}";
+        using (UnityEngine.Networking.UnityWebRequest req = new UnityEngine.Networking.UnityWebRequest(baseUrl + "/api/demo/tension", "POST"))
+        {
+            req.uploadHandler = new UnityEngine.Networking.UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(body));
+            req.downloadHandler = new UnityEngine.Networking.DownloadHandlerBuffer();
+            req.SetRequestHeader("Content-Type", "application/json");
+            req.timeout = 5;
+            yield return req.SendWebRequest();
+            if (req.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
+            {
+                Debug.LogWarning("[DemoRecording] Emotion change failed: " + req.error + " (is the backend the new version?)");
+                yield break;
+            }
+            string json = req.downloadHandler.text;
+            AudioAnalysisResponse response = null;
+            try { response = JsonUtility.FromJson<AudioAnalysisResponse>(json); } catch { }
+            AudioUploader uploader = FindObjectOfType<AudioUploader>();
+            if (response != null && uploader != null)
+                uploader.InjectDemoResponse(response, json);
+            Debug.Log($"[DemoRecording] Emotion {(delta > 0 ? "up" : "down")}: tension {response?.tension:0.0}, {response?.ResolvedKidEmotionState}");
         }
     }
 
@@ -140,9 +242,11 @@ public class DemoRecordingMode : MonoBehaviour
         return clicked;
     }
 
-    bool SkipKeyPressed()
+    bool SkipKeyPressed() => KeyPressed(skipKey);
+
+    static bool KeyPressed(KeyCode keyCode)
     {
-        if (skipKey == KeyCode.None)
+        if (keyCode == KeyCode.None)
             return false;
 #if ENABLE_INPUT_SYSTEM
         UnityEngine.InputSystem.Keyboard keyboard = UnityEngine.InputSystem.Keyboard.current;
@@ -150,12 +254,12 @@ public class DemoRecordingMode : MonoBehaviour
             return false;
         foreach (UnityEngine.InputSystem.Controls.KeyControl key in keyboard.allKeys)
         {
-            if (key != null && key.wasPressedThisFrame && string.Equals(key.keyCode.ToString(), skipKey.ToString(), System.StringComparison.OrdinalIgnoreCase))
+            if (key != null && key.wasPressedThisFrame && string.Equals(key.keyCode.ToString(), keyCode.ToString(), System.StringComparison.OrdinalIgnoreCase))
                 return true;
         }
         return false;
 #elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(skipKey);
+        return Input.GetKeyDown(keyCode);
 #else
         return false;
 #endif

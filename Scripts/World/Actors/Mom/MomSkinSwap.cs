@@ -61,6 +61,12 @@ public class MomSkinSwap : MonoBehaviour
     [SerializeField] private float clapForward = 0.55f;
     [Tooltip("How far below her shoulders the hands meet (in arm lengths).")]
     [SerializeField] private float clapDrop = 0.30f;
+    [Header("Looking down at Yaya / the thermometer")]
+    [Tooltip("She never tips her face down more than this (degrees below level). Lower = less bent neck.")]
+    [SerializeField] private float headMaxLookDown = 18f;
+    [Tooltip("Part of a head turn done by the neck (the rest by the head), so the bend is shared and the neck does not fold at one point.")]
+    [Range(0f, 0.8f)] [SerializeField] private float neckShare = 0.4f;
+
     [Header("Listening scene (stethoscope)")]
     [Tooltip("Distance (m) from her chest bone to the front of her chest, where the stethoscope rests.")]
     [SerializeField] private float stethoscopeChestDepth = 0.11f;
@@ -644,15 +650,7 @@ public class MomSkinSwap : MonoBehaviour
         watchWeight = Mathf.MoveTowards(watchWeight, watch != null && newVisible ? 1f : 0f, Time.deltaTime / 0.6f);
         if (watchWeight > 0f && watch != null && newHead != null)
         {
-            Vector3 facing = Quaternion.Euler(0f, facingYaw, 0f) * Vector3.forward;
-            Vector3 toWatch = watch.position - newHead.position;
-            if (toWatch.sqrMagnitude > 0.01f)
-            {
-                Quaternion.FromToRotation(facing, toWatch.normalized).ToAngleAxis(out float angle, out Vector3 axis);
-                if (angle > 180f) angle -= 360f;
-                if (axis.sqrMagnitude > 1e-6f)
-                    newHead.rotation = Quaternion.AngleAxis(Mathf.Clamp(angle, -45f, 45f) * 0.85f * Mathf.SmoothStep(0f, 1f, watchWeight), axis) * newHead.rotation;
-            }
+            AimHead(watch.position, 45f, 0.85f * Mathf.SmoothStep(0f, 1f, watchWeight));
         }
 
         // Patting Yaya's head, with the new Mom's own arm.
@@ -704,13 +702,7 @@ public class MomSkinSwap : MonoBehaviour
                         newLowSpine.rotation = Quaternion.AngleAxis(lean, Vector3.Cross(Vector3.up, flat.normalized)) * newLowSpine.rotation;
                 }
                 if (newHead != null)
-                {
-                    Vector3 facing = Quaternion.Euler(0f, facingYaw, 0f) * Vector3.forward;
-                    Quaternion.FromToRotation(facing, (reachAim - newHead.position).normalized).ToAngleAxis(out float angle, out Vector3 axis);
-                    if (angle > 180f) angle -= 360f;
-                    if (axis.sqrMagnitude > 1e-6f)
-                        newHead.rotation = Quaternion.AngleAxis(Mathf.Clamp(angle, -40f, 40f) * 0.8f * w, axis) * newHead.rotation;
-                }
+                    AimHead(reachAim, 40f, 0.8f * w);
 
                 // Elbow down and a little out to her side (not sticking up or into her body).
                 Vector3 outward = Vector3.Cross(Vector3.up, Quaternion.Euler(0f, facingYaw, 0f) * Vector3.forward) * (reachUsesRight ? 1f : -1f);
@@ -788,6 +780,35 @@ public class MomSkinSwap : MonoBehaviour
         float keep = Mathf.Lerp(1f, Mathf.Clamp01(walkStride), walkDamp);
         for (int i = 0; i < strideBones.Length; i++)
             strideBones[i].localRotation = Quaternion.Slerp(strideRest[i], strideBones[i].localRotation, keep);
+    }
+
+    // Turn her face toward a point. Looking down is limited (headMaxLookDown) because the
+    // animation already tilts her head and, with the leaning spine, more made the neck look
+    // broken. The turn is shared between neck and head so it bends along the neck.
+    private void AimHead(Vector3 target, float maxAngle, float strength)
+    {
+        if (newHead == null || strength <= 0f)
+            return;
+        Vector3 facing = Quaternion.Euler(0f, facingYaw, 0f) * Vector3.forward;
+        Vector3 dir = target - newHead.position;
+        if (dir.sqrMagnitude < 0.01f)
+            return;
+        Vector3 flat = Vector3.ProjectOnPlane(dir, Vector3.up);
+        if (flat.sqrMagnitude < 1e-6f)
+            flat = facing;
+        float pitch = Mathf.Atan2(dir.y, flat.magnitude) * Mathf.Rad2Deg;
+        pitch = Mathf.Max(pitch, -Mathf.Abs(headMaxLookDown));
+        dir = Quaternion.AngleAxis(-pitch, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
+
+        Quaternion.FromToRotation(facing, dir.normalized).ToAngleAxis(out float angle, out Vector3 axis);
+        if (angle > 180f) angle -= 360f;
+        if (axis.sqrMagnitude < 1e-6f)
+            return;
+        float total = Mathf.Clamp(angle, -maxAngle, maxAngle) * Mathf.Clamp01(strength);
+        float share = newNeck != null ? Mathf.Clamp(neckShare, 0f, 0.8f) : 0f;
+        if (share > 0f)
+            newNeck.rotation = Quaternion.AngleAxis(total * share, axis) * newNeck.rotation;
+        newHead.rotation = Quaternion.AngleAxis(total * (1f - share), axis) * newHead.rotation;
     }
 
     private Transform FindStethoscopeHead()

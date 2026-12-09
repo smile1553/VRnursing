@@ -220,8 +220,8 @@ public class VRJoystickMover : MonoBehaviour
     // X (left) or A (right): back to the starting height.
     void HandleHeightReset(bool hasMove, bool hasTurn)
     {
-        if (!enableHeightReset)
-            return;
+        if (!enableHeightReset || DemoRecordingMode.ShortEarDemo)
+            return;   // in the demo, X lowers Yaya's emotion instead
         bool down = false;
         if (hasMove && moveDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool x) && x)
             down = true;

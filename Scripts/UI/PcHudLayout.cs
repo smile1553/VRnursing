@@ -45,12 +45,12 @@ public class PcHudLayout : MonoBehaviour
     public float fieldOfView = 0f;
     [Tooltip("Makes every piece bigger on the computer screen (multiplies each item's Scale). The headset sizes look small on a flat screen.")]
     public float hudScale = 1.5f;
-    [Tooltip("Computer: show the breathing timer as a bar under the task box (small dial, progress, 00:20 / 01:00) instead of the round timer.")]
+    [Tooltip("Computer: show the breathing timer as a round stopwatch on the right, above the emotion bar (green ring fills over the minute, 00:06 / 01:00 in the middle), instead of the headset's floating timer.")]
     public bool timerBarUnderTask = true;
-    [Tooltip("Height of the timer bar (pixels on a 1920x1080 screen).")]
-    public float timerBarHeight = 56f;
-    [Tooltip("Width of the timer bar as part of the screen width.")]
-    [Range(0.2f, 0.9f)] public float timerBarWidth = 0.42f;
+    [Tooltip("Size of the round stopwatch (pixels on a 1920x1080 screen).")]
+    public float timerDialSize = 140f;
+    [Tooltip("Gap between the stopwatch and the emotion bar below it (pixels on a 1920x1080 screen).")]
+    public float timerDialGap = 14f;
     [Tooltip("Space kept free at the screen edges (screen fraction).")]
     public float edgeMargin = 0.02f;
     [Tooltip("A moved box is never wider than this part of the screen; if it would be, it is made narrower (then smaller) so nothing is cut off.")]
@@ -60,7 +60,7 @@ public class PcHudLayout : MonoBehaviour
 
     public List<Item> items = new List<Item>
     {
-        new Item { label = "提示框", nameContains = "Instruction_Canvas", screenPoint = new Vector2(0.5f, 0.92f), itemPivot = new Vector2(0.5f, 1f), scale = 1f, widen = 1.6f },
+        new Item { label = "提示框", nameContains = "Instruction_Canvas", screenPoint = new Vector2(0.5f, 0.92f), itemPivot = new Vector2(0.5f, 1f), scale = 1.35f, widen = 1.2f },
         new Item { label = "對話框", nameContains = "Dialogue_Canva", screenPoint = new Vector2(0.5f, 0.03f), itemPivot = new Vector2(0.5f, 0f), scale = 1f, widen = 1.5f },
         new Item { label = "病歷表按鈕", nameContains = "MedicalRecord_HUD_Canvas", screenPoint = new Vector2(0.02f, 0.70f), itemPivot = new Vector2(0f, 1f), scale = 1.1f },
         new Item { label = "情緒條", nameContains = "EmotionMeter_Canvas", screenPoint = new Vector2(0.98f, 0.70f), itemPivot = new Vector2(1f, 1f), scale = 0.85f },
@@ -159,11 +159,13 @@ public class PcHudLayout : MonoBehaviour
     // ---------------- Timer bar under the task box (computer only) ----------------
     GameObject barRoot;
     RectTransform barRect;
-    RectTransform barFill;
-    RectTransform barHand;
+    Image barFillRing;
     Text barText;
+    Text barTotal;
     Canvas barCanvas;
 
+    // Breathing timer on the computer: a round stopwatch on the right, just above the emotion
+    // bar. The headset's floating ring timer is hidden while this one shows.
     void UpdateTimerBar(Transform cam, Transform taskBox, float tanH, float tanV)
     {
         MinimalRingTimer timer = null;
@@ -177,7 +179,7 @@ public class PcHudLayout : MonoBehaviour
             {
                 Canvas c = ring.GetComponent<Canvas>();
                 if (c != null)
-                    c.enabled = false;   // hide the round one; the bar shows the time
+                    c.enabled = false;   // hide the floating one; the stopwatch shows the time
             }
             timer = t;
             timerShown = true;
@@ -195,29 +197,54 @@ public class PcHudLayout : MonoBehaviour
             BuildTimerBar();
         barRoot.SetActive(true);
 
-        // Under the task box (or near the top if no task box is up).
-        float uMin = 0.25f, uMax = 0.75f, vTop = 0.80f;
-        if (taskBox != null && TryGetVisibleViewRect(cam, taskBox, out Rect r))
-        {
-            uMin = (r.xMin / tanH + 1f) * 0.5f;
-            uMax = (r.xMax / tanH + 1f) * 0.5f;
-            vTop = (r.yMin / tanV + 1f) * 0.5f;
-        }
         float scale = barCanvas != null && barCanvas.scaleFactor > 0f ? barCanvas.scaleFactor : 1f;
-        float centre = (uMin + uMax) * 0.5f;
-        float w = Mathf.Max(320f, timerBarWidth * Screen.width / scale);
-        float x = centre * Screen.width / scale - w * 0.5f;
-        float yFromTop = (1f - vTop) * Screen.height / scale + 8f;
-        barRect.anchoredPosition = new Vector2(x, -yFromTop);
-        barRect.sizeDelta = new Vector2(w, timerBarHeight);
+        float screenW = Screen.width / scale, screenH = Screen.height / scale;
+        float size = Mathf.Max(60f, timerDialSize);
+
+        // Default: top right, under the task box. With the emotion bar on screen: centred over it.
+        float centreX = screenW * (1f - Mathf.Clamp01(edgeMargin)) - size * 0.5f;
+        float bottomY = screenH * 0.70f + timerDialGap;   // from the screen bottom
+        Transform meter = FirstFound("EmotionMeter_Canvas");
+        if (meter != null && TryGetVisibleViewRect(cam, meter, out Rect m))
+        {
+            centreX = (m.center.x / tanH + 1f) * 0.5f * screenW;
+            bottomY = (m.yMax / tanV + 1f) * 0.5f * screenH + timerDialGap;
+        }
+        // Never under the task box: shrink to fit the space between it and the emotion bar.
+        if (taskBox != null && TryGetVisibleViewRect(cam, taskBox, out Rect task))
+        {
+            float taskBottom = (task.yMin / tanV + 1f) * 0.5f * screenH;
+            float room = taskBottom - 8f - bottomY;
+            if (room < size)
+                size = Mathf.Max(60f, room);
+        }
+        centreX = Mathf.Clamp(centreX, size * 0.5f + 4f, screenW - size * 0.5f - 4f);
+        barRect.anchoredPosition = new Vector2(centreX, bottomY + size * 0.5f);
+        barRect.sizeDelta = new Vector2(size, size);
+        barRect.localScale = Vector3.one;
 
         float duration = Mathf.Max(0.01f, timer.duration);
         float elapsed = Mathf.Clamp(duration - timer.Remaining, 0f, duration);
-        barFill.anchorMax = new Vector2(elapsed / duration, 1f);
-        barHand.localEulerAngles = new Vector3(0f, 0f, -6f * (elapsed % 60f));
+        barFillRing.fillAmount = elapsed / duration;
         int e = Mathf.FloorToInt(elapsed);
         int d = Mathf.RoundToInt(duration);
-        barText.text = $"{e / 60:00}:{e % 60:00} / {d / 60:00}:{d % 60:00}";
+        barText.text = $"{e / 60:00}:{e % 60:00}";
+        barTotal.text = $"/ {d / 60:00}:{d % 60:00}";
+        barText.fontSize = Mathf.RoundToInt(size * 0.25f);
+        barTotal.fontSize = Mathf.RoundToInt(size * 0.12f);
+    }
+
+    Transform FirstFound(string nameContains)
+    {
+        foreach (var pair in found)
+        {
+            if (pair.Key == null || pair.Key.nameContains != nameContains || !pair.Key.enabled)
+                continue;
+            foreach (Transform t in pair.Value)
+                if (t != null && t.gameObject.activeInHierarchy)
+                    return t;
+        }
+        return null;
     }
 
     MinimalRingTimer[] timerCache = new MinimalRingTimer[0];
@@ -234,7 +261,7 @@ public class PcHudLayout : MonoBehaviour
 
     void BuildTimerBar()
     {
-        barRoot = new GameObject("PcTimerBar", typeof(RectTransform));
+        barRoot = new GameObject("PcStopwatch", typeof(RectTransform));
         barRoot.transform.SetParent(transform, false);
         barCanvas = barRoot.AddComponent<Canvas>();
         barCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -244,80 +271,79 @@ public class PcHudLayout : MonoBehaviour
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
 
-        Sprite circle = MakeCircle(128);
+        Sprite disc = MakeCircle(256);
+        Sprite ring = MakeRing(256, 0.80f, 0.94f);
         Font font = null;
         try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
 
-        // No dark strip: just a big dial, a thick bar and big time, with dark edges so they
-        // read on any wall colour.
-        Image bg = NewImg("Bar", barRoot.transform, null, new Color(0f, 0f, 0f, 0f));
-        barRect = bg.rectTransform;
-        barRect.anchorMin = barRect.anchorMax = new Vector2(0f, 1f);
-        barRect.pivot = new Vector2(0f, 1f);
+        // White face (a little see-through), grey track, green ring that fills clockwise from 12.
+        Image face = NewImg("Face", barRoot.transform, disc, new Color(1f, 1f, 1f, 0.93f));
+        barRect = face.rectTransform;
+        barRect.anchorMin = barRect.anchorMax = Vector2.zero;   // positioned from the bottom-left
+        barRect.pivot = new Vector2(0.5f, 0.5f);
 
-        Color edge = new Color(0.1f, 0.12f, 0.16f, 0.85f);
+        Image track = NewImg("Track", barRect, ring, new Color32(0xD3, 0xD1, 0xC7, 0xFF));
+        Stretch(track.rectTransform);
+        barFillRing = NewImg("Progress", barRect, ring, new Color32(0x1D, 0x9E, 0x75, 0xFF));
+        Stretch(barFillRing.rectTransform);
+        barFillRing.type = Image.Type.Filled;
+        barFillRing.fillMethod = Image.FillMethod.Radial360;
+        barFillRing.fillOrigin = (int)Image.Origin360.Top;
+        barFillRing.fillClockwise = true;
+        barFillRing.fillAmount = 0f;
 
-        // Watch face with a turning second hand.
-        Image ring = NewImg("DialEdge", barRect, circle, edge);
-        RectTransform rr = ring.rectTransform;
-        rr.anchorMin = rr.anchorMax = new Vector2(0f, 0.5f);
-        rr.pivot = new Vector2(0f, 0.5f);
-        rr.anchoredPosition = Vector2.zero;
-        rr.sizeDelta = new Vector2(52f, 52f);
-        Image face = NewImg("Dial", rr, circle, new Color32(0xF4, 0xF1, 0xEA, 0xFF));
-        RectTransform fr = face.rectTransform;
-        fr.anchorMin = fr.anchorMax = new Vector2(0.5f, 0.5f);
-        fr.sizeDelta = new Vector2(44f, 44f);
-        GameObject handPivot = new GameObject("Hand", typeof(RectTransform));
-        handPivot.transform.SetParent(fr, false);
-        barHand = (RectTransform)handPivot.transform;
-        barHand.anchorMin = barHand.anchorMax = new Vector2(0.5f, 0.5f);
-        barHand.sizeDelta = Vector2.zero;
-        Image hand = NewImg("Needle", barHand, null, new Color32(0xD9, 0x4A, 0x3D, 0xFF));
-        hand.rectTransform.anchorMin = hand.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        hand.rectTransform.sizeDelta = new Vector2(3.5f, 18f);
-        hand.rectTransform.anchoredPosition = new Vector2(0f, 8f);
-        Image hub = NewImg("Hub", fr, circle, new Color32(0xD9, 0x4A, 0x3D, 0xFF));
-        hub.rectTransform.anchorMin = hub.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        hub.rectTransform.sizeDelta = new Vector2(7f, 7f);
+        barText = NewText("Time", barRect, font, FontStyle.Bold, new Color32(0x2C, 0x2C, 0x2A, 0xFF));
+        RectTransform tr = barText.rectTransform;
+        tr.anchorMin = new Vector2(0f, 0.42f);
+        tr.anchorMax = new Vector2(1f, 0.72f);
+        tr.offsetMin = tr.offsetMax = Vector2.zero;
 
-        // Thick bar with a dark edge; the green part grows over the minute.
-        Image trackEdge = NewImg("TrackEdge", barRect, null, edge);
-        RectTransform te = trackEdge.rectTransform;
-        te.anchorMin = new Vector2(0f, 0.5f);
-        te.anchorMax = new Vector2(1f, 0.5f);
-        te.offsetMin = new Vector2(66f, -10f);
-        te.offsetMax = new Vector2(-190f, 10f);
-        Image track = NewImg("Track", te, null, new Color(1f, 1f, 1f, 0.85f));
-        RectTransform tr = track.rectTransform;
-        tr.anchorMin = Vector2.zero;
-        tr.anchorMax = Vector2.one;
-        tr.offsetMin = new Vector2(3f, 3f);
-        tr.offsetMax = new Vector2(-3f, -3f);
-        Image fill = NewImg("Fill", tr, null, new Color32(0x1D, 0x9E, 0x75, 0xFF));
-        barFill = fill.rectTransform;
-        barFill.anchorMin = Vector2.zero;
-        barFill.anchorMax = new Vector2(0f, 1f);
-        barFill.offsetMin = barFill.offsetMax = Vector2.zero;
+        barTotal = NewText("Total", barRect, font, FontStyle.Normal, new Color32(0x5F, 0x5E, 0x5A, 0xFF));
+        RectTransform tt = barTotal.rectTransform;
+        tt.anchorMin = new Vector2(0f, 0.26f);
+        tt.anchorMax = new Vector2(1f, 0.42f);
+        tt.offsetMin = tt.offsetMax = Vector2.zero;
+    }
 
-        GameObject textGo = new GameObject("Time", typeof(RectTransform));
-        textGo.transform.SetParent(barRect, false);
-        barText = textGo.AddComponent<Text>();
-        barText.font = font;
-        barText.fontSize = 34;
-        barText.fontStyle = FontStyle.Bold;
-        barText.color = Color.white;
-        barText.alignment = TextAnchor.MiddleRight;
-        barText.raycastTarget = false;
-        Outline outline = textGo.AddComponent<Outline>();
-        outline.effectColor = edge;
-        outline.effectDistance = new Vector2(2f, -2f);
-        RectTransform txr = barText.rectTransform;
-        txr.anchorMin = new Vector2(1f, 0f);
-        txr.anchorMax = new Vector2(1f, 1f);
-        txr.pivot = new Vector2(1f, 0.5f);
-        txr.sizeDelta = new Vector2(180f, 0f);
-        txr.anchoredPosition = Vector2.zero;
+    static void Stretch(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+    }
+
+    static Text NewText(string name, Transform parent, Font font, FontStyle style, Color color)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        Text text = go.AddComponent<Text>();
+        text.font = font;
+        text.fontStyle = style;
+        text.color = color;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;   // never cut "00:06" in half
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+        text.raycastTarget = false;
+        return text;
+    }
+
+    // A ring (inner and outer radius as part of the half size), soft edges.
+    static Sprite MakeRing(int res, float inner, float outer)
+    {
+        Texture2D tex = new Texture2D(res, res, TextureFormat.RGBA32, false);
+        float rad = res * 0.5f;
+        float rIn = rad * inner, rOut = rad * outer;
+        Color32[] px = new Color32[res * res];
+        for (int y = 0; y < res; y++)
+            for (int x = 0; x < res; x++)
+            {
+                float d = Mathf.Sqrt((x + 0.5f - rad) * (x + 0.5f - rad) + (y + 0.5f - rad) * (y + 0.5f - rad));
+                float a = Mathf.Clamp01(rOut - d) * Mathf.Clamp01(d - rIn);
+                px[y * res + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0f, 0f, res, res), new Vector2(0.5f, 0.5f), res);
     }
 
     static Image NewImg(string name, Transform parent, Sprite sprite, Color color)

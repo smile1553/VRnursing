@@ -242,8 +242,8 @@ public class SkipAudit : MonoBehaviour
     bool Allowed(Button button, out string why)
     {
         why = "";
-        if (freeSkipForDemo || !blockEarlySkip)
-            return true;
+        if (freeSkipForDemo || DemoRecordingMode.ShortEarDemo || !blockEarlySkip)
+            return true;   // demo: skipping is always allowed, no waiting message
         watched.TryGetValue(button, out Watch w);
         if (w == null || !w.wasShown)
             return true;
@@ -258,7 +258,7 @@ public class SkipAudit : MonoBehaviour
         }
         if (!tried && on < secondsWithoutAttempt)
         {
-            why = $"系統還沒聽到你的回答，請再說一次（{Mathf.CeilToInt(secondsWithoutAttempt - on)} 秒後才能跳過）";
+            why = $"系統還沒聽到你的回答，請再說一次\n（{Mathf.CeilToInt(secondsWithoutAttempt - on)} 秒後才能跳過）";
             return false;
         }
         return true;
@@ -271,7 +271,7 @@ public class SkipAudit : MonoBehaviour
         skipCount++;
         watched.TryGetValue(button, out Watch w);
         string verdict;
-        if (freeSkipForDemo)
+        if (freeSkipForDemo || DemoRecordingMode.ShortEarDemo)
             verdict = "示範模式";
         else if (NetworkStuck(w, out string net))
             verdict = "網路卡住（" + net + "）";

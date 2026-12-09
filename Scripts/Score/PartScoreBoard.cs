@@ -208,6 +208,20 @@ public class PartScoreBoard : MonoBehaviour
             list.Add(item);
         }
 
+        // Short demo: only a few quizzes were played, so scale what was played to 80
+        // (otherwise a perfect demo would show e.g. 16/80).
+        if (DemoRecordingMode.ShortEarDemo)
+        {
+            int playedMax = 0;
+            foreach (Item item in list)
+                playedMax += item.isQuiz ? quizPoints : taskPoints;
+            if (playedMax > 0)
+            {
+                detailed = Mathf.RoundToInt(detailed * 80f / playedMax);
+                max = 80;
+            }
+        }
+
         LastDetailedScore = Mathf.Clamp(detailed, 0, 80);
 
         PerformanceScoreManager manager = FindObjectOfType<PerformanceScoreManager>();

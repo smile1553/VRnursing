@@ -13,6 +13,7 @@ from discovery import DiscoveryService
 import uvicorn
 from collections import OrderedDict, deque
 from deepgram_streaming import DeepgramStreamingError, DeepgramStreamingSession, DeepgramTranscriptResult
+from traditional_chinese import normalize_transcript_payload, to_traditional
 from env_config import (
     DEFAULT_DEEPGRAM_LANGUAGE,
     DEEPGRAM_API_KEY_TEMPLATE_VALUE,
@@ -338,6 +339,18 @@ def _tension_to_stage(tension: float) -> int:
     return 0
 
 
+# Sentences that are not the student: the game's own mother / Yaya voice picked up by the
+# microphone, and ASR hallucinations. They are not written to the transcript or the
+# student's record, and Unity gets them as "ignored" (they cannot pass a step).
+NOT_STUDENT_RULES = {"game_voice_line", "asr_noise"}
+
+
+def _not_student_rule(fusion_res: Dict[str, Any]) -> str:
+    llm = fusion_res.get("llm") or fusion_res.get("semantic_analysis") or {}
+    rule = str(llm.get("guard_rule") or "")
+    return rule if rule in NOT_STUDENT_RULES else ""
+
+
 def _build_unity_emotion_payload(
     fusion_res: Dict[str, Any],
     result_type: str = "emotion_result",
@@ -393,8 +406,9 @@ async def analyze_transcript_for_unity(
         )
         fusion_session._prev_tension = tension
 
+        not_student = _not_student_rule(fusion_res)
         text = (fusion_res.get("text", "") or "").strip()
-        if text:
+        if text and not not_student:
             fusion_session._history.append(text)
 
     fusion_res = dict(fusion_res)
@@ -410,10 +424,15 @@ async def analyze_transcript_for_unity(
         fusion_res["asr"] = {**fusion_res.get("asr", {}), **asr_meta}
 
     latest.update(fusion_res)
-    if (fusion_res.get("text", "") or fusion_res.get("raw_text", "")):
+    if not_student:
+        fusion_res["ignored"] = True
+        fusion_res["reason"] = not_student
+        print(f"[ignored] {not_student}: {fusion_res.get('text', '')}")
+    elif (fusion_res.get("text", "") or fusion_res.get("raw_text", "")):
         append_transcript_entry(fusion_res)
 
-    return _build_unity_emotion_payload(fusion_res)
+    extra = {"ignored": True, "reason": not_student} if not_student else None
+    return _build_unity_emotion_payload(fusion_res, extra=extra)
 
 
 fusion_session = FusionSession()
@@ -774,7 +793,7 @@ async def transcribe_with_deepgram(wav: np.ndarray, sample_rate: int) -> Deepgra
     if not deepgram_api_key:
         raise DeepgramStreamingError("DEEPGRAM_API_KEY is missing")
 
-    language = os.getenv("DEEPGRAM_LANGUAGE", DEFAULT_DEEPGRAM_LANGUAGE).strip()
+    language = DEFAULT_DEEPGRAM_LANGUAGE
     params: List[Tuple[str, str]] = [
         ("model", os.getenv("DEEPGRAM_MODEL", "nova-3").strip()),
         ("language", language),
@@ -798,7 +817,7 @@ async def transcribe_with_deepgram(wav: np.ndarray, sample_rate: int) -> Deepgra
             content=encode_pcm16_wav(wav, sample_rate),
         )
         response.raise_for_status()
-        payload = response.json()
+        payload = normalize_transcript_payload(response.json())
         channels = ((payload.get("results") or {}).get("channels") or [])
         alternatives = ((channels[0] or {}).get("alternatives") or []) if channels else []
         best = alternatives[0] if alternatives else {}
@@ -808,7 +827,7 @@ async def transcribe_with_deepgram(wav: np.ndarray, sample_rate: int) -> Deepgra
             detected_language = language
 
         return DeepgramTranscriptResult(
-            text=(best.get("transcript") or "").strip(),
+            text=to_traditional(best.get("transcript") or "").strip(),
             confidence=float(best.get("confidence") or 0.0),
             language=str(detected_language),
             is_final=True,
@@ -966,7 +985,7 @@ async def upload_audio(request: Request):
             kid_state = fusion_res.get("kidEmotionState") or tension_to_kid_emotion_state(tension)
             ignored = bool(fusion_res.get("ignored", False)) or not bool(
                 (fusion_res.get("text") or "").strip()
-            )
+            ) or bool(_not_student_rule(fusion_res))
             response = {
                 "ok": True,
                 "ignored": ignored,
@@ -1032,6 +1051,61 @@ async def upload_audio(request: Request):
         return JSONResponse(status_code=error.status_code, content={"ok": False, "error": str(error.detail)})
     except Exception as error:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(error)})
+
+
+@app.post("/api/demo/tension")
+async def demo_tension(request: Request):
+    """Demo only: the presenter raises or lowers Yaya's tension with the controller.
+
+    Body: {"delta": 2.5} (one zone up) or {"delta": -2.5}. The new value is kept as the
+    session's tension, so the next sentence the student says continues from it. Nothing is
+    written to the transcript or the student's record.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        delta = float(body.get("delta", 0.0))
+    except (TypeError, ValueError):
+        delta = 0.0
+    if fusion_session._lock is None:
+        fusion_session._lock = asyncio.Lock()
+    async with fusion_session._lock:
+        prev = float(fusion_session._prev_tension or 0.0)
+        tension = max(-5.0, min(5.0, prev + delta))
+        fusion_session._prev_tension = tension
+    previous_state = tension_to_kid_emotion_state(prev)
+    state = tension_to_kid_emotion_state(tension)
+    patience = tension_to_patience_score(tension)
+    latest.update({
+        "text": "", "tension": tension, "patienceScore": patience,
+        "kidEmotionState": state, "previousKidEmotionState": previous_state,
+        "emotion": state, "ts": local_timestamp(),
+    })
+    print(f"[demo] tension {prev:+.1f} -> {tension:+.1f} ({previous_state} -> {state})")
+    request_id = str(body.get("requestId") or f"demo-{int(time.time() * 1000)}")
+    return {
+        "ok": True,
+        "ignored": False,
+        "duplicate": False,
+        "requestId": request_id,
+        "utteranceId": request_id,
+        "scenarioStepId": str(body.get("scenarioStepId") or ""),
+        "studentRunId": str(body.get("studentRunId") or ""),
+        "source": "demo_control",
+        "text": "",
+        "tension": tension,
+        "patienceScore": patience,
+        "previousKidEmotionState": previous_state,
+        "emotionState": state,
+        "kidEmotionState": state,
+        "intent": "neutral",
+        "actionTag": "demo_control",
+        "confidence": 0.0,
+        "coercion": 0.0,
+        "processingMs": 0.0,
+    }
 
 
 @app.post("/text")
